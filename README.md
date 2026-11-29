@@ -7,6 +7,7 @@ A web-based utility for integrating **MixingStation**, **ProPresenter**, and the
 - **Mic monitoring** — 8 toggle buttons (green = active, red = inactive). Toggling a mic off triggers a "Clear Mics" macro in ProPresenter; toggling on fires its individual `*_On` macro.
 - **Tap-rate detection** — Select an audio capture device, press **Set tap rate**, and the app listens for 5 seconds, measures the click-track tempo (median peak-to-peak interval), converts it to milliseconds, and sends it to the Avantis via MixingStation delay FX (`fx.rack.0.tl` by default, configurable). The result is shown as both **ms** and **BPM** on the page.
 - **ProPresenter countdown monitor** — Connects to `http://<proServer>:<proPort>/v1/status/updates` and subscribes to `timer/video_countdown` and `presentation/current`. When ProPresenter shows a presentation named "Countdown Video", the monitor reads the current `timer/video_countdown` value and displays it as **Video Countdown** on the page (e.g. `0:00:05`). A **Monitor** toggle button enables/disables the live connection.
+- **Avantis transport control** — `POST /transport/play` sends a MIDI Machine Control (MMC) *Play* message (`F0 7F 7F 06 02 F7`) to the Avantis over its MIDI TCP/IP port (51325).
 
 ---
 
@@ -35,11 +36,24 @@ proPort=63234                 # ProPresenter network port
 mixingServer=localhost        # IP of the machine running MixingStation
 mixingPort=8080               # MixingStation REST port
 mixingLocation=fx.rack.0.tl   # Avantis parameter path for tap tempo (default shown)
+avantisServer=192.168.1.104   # IP of the Allen & Heath Avantis (MIDI TCP/IP, fixed port 51325)
 micColors="Red Blue Purple Yellow Green Pastor1 Pastor2 Orange" # space-separated mic names; each creates a <Name>_On macro
 default_sound_source=Monitor of Starship/Matisse HD Audio Controller Analog Stereo # default capture device name (or substring) for tap-rate
 ```
 
 > **Mic names / macros** are defined in `main.go` (`MicColors` constant). Each mic triggers a macro named `<Name>_On` (e.g., `Red_On`, `Blue_On`, …). The "all off" macro is hard-coded as `Clear_Mics`.
+
+### Avantis transport control
+
+Set `avantisServer` to the Avantis IP address. Transport commands are sent directly to the console over TCP port **51325** using MIDI Machine Control (MMC), as specified in the *Avantis MIDI TCP/IP Protocol* (firmware V2.0+). No extra software is needed — the Avantis just has to be reachable on the network.
+
+```bash
+# Start playback on the Avantis
+curl -X POST http://localhost:9352/transport/play
+# -> {"status":"ok","transport":"play"}
+```
+
+The message sent is the MMC SysEx string `F0 7F 7F 06 02 F7` (Stop = `01`, Play = `02`, Fast Forward = `04`, Rewind = `05`, Record = `06`, Pause = `09`). The constants live in `midi.go`; `sendTransportControl` accepts any of them.
 
 ---
 

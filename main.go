@@ -55,5 +55,7 @@ func main() {
 	monitorURL := fmt.Sprintf("http://%s:%d/v1/status/updates", proCfg.Server, proCfg.Port)
 	countdownState := &CountdownState{url: monitorURL}
 
-	startServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState)
+	avantisServer := environment["avantisServer"]
+
+	startServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState, avantisServer)
 }

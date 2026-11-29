@@ -66,9 +66,10 @@ type micServer struct {
 	selectedDeviceIndex int
 	defaultSoundSource  string
 	countdownState      *CountdownState
+	avantisServer       string
 }
 
-func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState) *micServer {
+func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState, avantisServer string) *micServer {
 	return &micServer{
 		mics:                mics,
 		client:              client,
@@ -77,6 +78,7 @@ func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, d
 		selectedDeviceIndex: -1,
 		defaultSoundSource:  defaultSoundSource,
 		countdownState:      countdownState,
+		avantisServer:       avantisServer,
 	}
 }
 
@@ -270,6 +272,24 @@ func (s *micServer) handleMonitor(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(out)
 }
 
+func (s *micServer) transportPlay(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(map[string]string{"error": "POST required"})
+		return
+	}
+
+	if err := sendTransportPlay(s.avantisServer); err != nil {
+		log.Printf("transport play: %v", err)
+		w.WriteHeader(http.StatusBadGateway)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]string{"status": "ok", "transport": "play"})
+}
+
 func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 	for {
 		state.mutex.Lock()
@@ -349,14 +369,15 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 	}
 }
 
-func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState) {
-	srv := newMicServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState)
+func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState, avantisServer string) {
+	srv := newMicServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState, avantisServer)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", srv.index)
 	mux.HandleFunc("/toggle/", srv.toggle)
 	mux.HandleFunc("/setTapRate", srv.setTapRate)
 	mux.HandleFunc("/monitor", srv.handleMonitor)
+	mux.HandleFunc("/transport/play", srv.transportPlay)
 
 	go srv.monitorLoop(client, countdownState)
 
