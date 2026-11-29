@@ -6,13 +6,21 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joho/godotenv"
 )
 
-// DefaultMicColors is used if micColors is not set in .env
 const DefaultMicColors = "Red Blue Purple Yellow Green Pastor1 Pastor2 Orange"
+
+type CountdownState struct {
+	mutex      sync.Mutex
+	enabled    bool
+	inVideo    bool
+	timerValue string
+	url        string
+}
 
 func main() {
 
@@ -27,7 +35,7 @@ func main() {
 	mixingCfg := APIConfig{Server: environment["mixingServer"], Port: mixingPort, Location: environment["mixingLocation"]}
 
 	client := &http.Client{
-		Timeout: 1 * time.Second,
+		Timeout: 30 * time.Second,
 	}
 
 	micColors := environment["micColors"]
@@ -38,11 +46,14 @@ func main() {
 
 	mics := Mics{Mic: make([]MicStatus, len(micsList))}
 	for i := range mics.Mic {
-		macroName := fmt.Sprintf("%s_On", micsList[i])
+		macroName := micsList[i]
 		mics.Mic[i] = MicStatus{Name: micsList[i], Active: true, MacroName: macroName}
 	}
 
 	defaultSoundSource := environment["default_sound_source"]
 
-	startServer(client, mics, proCfg, mixingCfg, defaultSoundSource)
+	monitorURL := fmt.Sprintf("http://%s:%d/v1/status/updates", proCfg.Server, proCfg.Port)
+	countdownState := &CountdownState{url: monitorURL}
+
+	startServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState)
 }

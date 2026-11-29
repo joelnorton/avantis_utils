@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"html/template"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -38,6 +41,14 @@ type pageData struct {
 	TapError            string
 	DeviceError         string
 	SelectedDeviceIndex int
+	Countdown           CountdownView
+}
+
+// CountdownView is a snapshot of the ProPresenter countdown monitor state.
+type CountdownView struct {
+	Enabled    bool
+	InVideo    bool
+	TimerValue string
 }
 
 // micServer holds the state rendered by the display.
@@ -54,9 +65,10 @@ type micServer struct {
 
 	selectedDeviceIndex int
 	defaultSoundSource  string
+	countdownState      *CountdownState
 }
 
-func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string) *micServer {
+func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState) *micServer {
 	return &micServer{
 		mics:                mics,
 		client:              client,
@@ -64,6 +76,7 @@ func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, d
 		mixingCfg:           mixingCfg,
 		selectedDeviceIndex: -1,
 		defaultSoundSource:  defaultSoundSource,
+		countdownState:      countdownState,
 	}
 }
 
@@ -82,12 +95,20 @@ func (s *micServer) index(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	cd := CountdownView{}
+	if s.countdownState != nil {
+		s.countdownState.mutex.Lock()
+		cd = CountdownView{Enabled: s.countdownState.enabled, InVideo: s.countdownState.inVideo, TimerValue: s.countdownState.timerValue}
+		s.countdownState.mutex.Unlock()
+	}
+
 	data := pageData{
 		Mics:                s.mics,
 		Devices:             devices,
 		TapRate:             s.tapRate,
 		TapError:            s.tapError,
 		SelectedDeviceIndex: s.selectedDeviceIndex,
+		Countdown:           cd,
 	}
 	if deviceErr != nil {
 		data.DeviceError = "listing capture devices: " + deviceErr.Error()
@@ -113,9 +134,9 @@ func (s *micServer) toggle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.mics.Mic[idx].Active {
-		sendProMacro(s.client, s.proCfg, s.mics.Mic[idx].MacroName)
+		sendProMessage(s.client, s.proCfg, s.mics.Mic[idx].MacroName)
 	} else {
-		sendProMacro(s.client, s.proCfg, "Clear_Mics")
+		ClearProMessage(s.client, s.proCfg)
 	}
 
 	s.mu.Lock()
@@ -219,13 +240,132 @@ func (s *micServer) finishMeasure(result *TapRateResult, errMsg string) {
 	s.tapError = errMsg
 }
 
-func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string) {
-	srv := newMicServer(client, mics, proCfg, mixingCfg, defaultSoundSource)
+func (s *micServer) handleMonitor(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		var body struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "bad json"})
+			return
+		}
+		s.countdownState.mutex.Lock()
+		s.countdownState.enabled = body.Enabled
+		if !body.Enabled {
+			s.countdownState.inVideo = false
+			s.countdownState.timerValue = ""
+		}
+		s.countdownState.mutex.Unlock()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	s.countdownState.mutex.Lock()
+	out := map[string]interface{}{
+		"enabled":          s.countdownState.enabled,
+		"inCountdownVideo": s.countdownState.inVideo,
+		"timerValue":       s.countdownState.timerValue,
+	}
+	s.countdownState.mutex.Unlock()
+	json.NewEncoder(w).Encode(out)
+}
+
+func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
+	for {
+		state.mutex.Lock()
+		enabled := state.enabled
+		state.mutex.Unlock()
+
+		if !enabled {
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		reqBody := []byte(`["timer/video_countdown","presentation/current"]`)
+		req, err := http.NewRequest(http.MethodPost, state.url, bytes.NewReader(reqBody))
+		if err != nil {
+			time.Sleep(1 * time.Second)
+			continue
+		}
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := client.Do(req)
+		if err != nil {
+			log.Printf("monitor: %v", err)
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		body, err := io.ReadAll(resp.Body)
+		defer resp.Body.Close()
+		if err != nil {
+			log.Printf("monitor read: %v", err)
+			time.Sleep(1 * time.Second)
+			continue
+		}
+
+		chunks := strings.Split(string(body), "\n")
+		for _, chunk := range chunks {
+			chunk = strings.TrimSpace(chunk)
+			if chunk == "" {
+				continue
+			}
+			var obj map[string]interface{}
+			if err := json.Unmarshal([]byte(chunk), &obj); err != nil {
+				continue
+			}
+			urlVal, ok := obj["url"].(string)
+			if !ok {
+				continue
+			}
+
+			if urlVal == "presentation/current" {
+				if m, ok := obj["data"].(map[string]interface{}); ok {
+					pres, ok := m["presentation"].(map[string]interface{})
+					if !ok {
+						continue
+					}
+					idMap, ok := pres["id"].(map[string]interface{})
+					if !ok {
+						continue
+					}
+					name, ok := idMap["name"].(string)
+					if !ok {
+						continue
+					}
+					state.mutex.Lock()
+					if name == "Countdown Video" {
+						state.inVideo = true
+					} else {
+						state.inVideo = false
+					}
+					state.mutex.Unlock()
+				}
+			} else if urlVal == "timer/video_countdown" {
+				if timerVal, ok := obj["data"].(string); ok && timerVal != "" {
+					state.mutex.Lock()
+					if state.inVideo {
+						state.timerValue = timerVal
+					}
+					state.mutex.Unlock()
+				}
+			}
+		}
+		time.Sleep(1 * time.Second)
+	}
+}
+
+func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState) {
+	srv := newMicServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", srv.index)
 	mux.HandleFunc("/toggle/", srv.toggle)
 	mux.HandleFunc("/setTapRate", srv.setTapRate)
+	mux.HandleFunc("/monitor", srv.handleMonitor)
+
+	go srv.monitorLoop(client, countdownState)
 
 	addr := ":" + strconv.Itoa(serverPort)
 	log.Printf("listening on http://localhost:%d", serverPort)

@@ -117,6 +117,21 @@
             .status.error {
                 color: #ff8a80;
             }
+            .monitor-btn {
+                width: 120px;
+                height: 120px;
+                padding: 24px 0;
+                border: none;
+                border-radius: 8px;
+                background: #e53935;
+                color: #fff;
+                font-size: 1.2rem;
+                font-weight: 600;
+                cursor: pointer;
+                flex-shrink: 0;
+                box-sizing: border-box;
+                margin: 0 auto;
+            }
         </style>
     </head>
     <body>
@@ -154,6 +169,14 @@
                 Set tap rate
             </button>
         </form>
+        <div id="video-countdown" class="status">
+            <h3>Video Countdown</h3>
+            <p id="cv-name">Countdown Video</p>
+            <small id="cv-value">—</small>
+        </div>
+        <form id="monitor-form" method="post" action="/monitor">
+            <button type="submit" id="monitor-btn" class="monitor-btn">Enable Monitor</button>
+        </form>
         {{if .DeviceError}}
         <p class="status error">{{.DeviceError}}</p>
         {{end}}
@@ -176,6 +199,48 @@
                     button.textContent = "Listening for 5 s\u2026";
                 });
             }
+
+            const monitorForm = document.getElementById("monitor-form");
+            const monitorBtn = document.getElementById("monitor-btn");
+            const cvName = document.getElementById("cv-name");
+            const cvValue = document.getElementById("cv-value");
+            let monitorEnabled = false;
+
+            function updateMonitorUI(data) {
+                monitorEnabled = data.enabled;
+                monitorBtn.textContent = monitorEnabled ? "Disable Monitor" : "Enable Monitor";
+                monitorBtn.style.background = monitorEnabled ? "#2e9e44" : "#e53935";
+                if (data.enabled && data.inCountdownVideo) {
+                    cvName.textContent = "Countdown Video";
+                    cvValue.textContent = data.timerValue;
+                } else {
+                    cvName.textContent = "—";
+                    cvValue.textContent = "—";
+                }
+            }
+
+            if (monitorForm && monitorBtn) {
+                monitorForm.addEventListener("submit", (e) => {
+                    e.preventDefault();
+                    const next = !monitorEnabled;
+                    fetch("/monitor", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ enabled: next })
+                    })
+                    .then(r => r.json())
+                    .then(data => updateMonitorUI(data));
+                });
+            }
+
+            function pollMonitor() {
+                fetch("/monitor")
+                .then(r => r.json())
+                .then(data => updateMonitorUI(data))
+                .catch(() => {});
+            }
+            pollMonitor();
+            setInterval(pollMonitor, 2000);
         </script>
     </body>
 </html>

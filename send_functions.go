@@ -2,17 +2,43 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 )
 
-func sendProMacro(client *http.Client, cfg APIConfig, macroName string) {
+// Sends a stage message to ProPresenter
+func sendProMessage(client *http.Client, cfg APIConfig, macroName string) {
 
-	//http://192.168.1.140:63234/v1/macro/23525
-	url := fmt.Sprintf("http://%s:%d/v1/macro/%s/trigger", cfg.Server, cfg.Port, macroName)
-	fmt.Println(url)
-	resp, err := client.Get(url)
+	url := fmt.Sprintf("http://%s:%d/v1/stage/message", cfg.Server, cfg.Port)
+	message := fmt.Sprintf("CHECK %s", macroName)
+	payload, err := json.Marshal(message)
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequest(http.MethodPut, url, bytes.NewBuffer(payload))
+	if err != nil {
+		return
+	}
+	req.Header.Set("accept", "*/*")
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+}
+
+// Clears the stage message on ProPresenter
+func ClearProMessage(client *http.Client, cfg APIConfig) {
+
+	url := fmt.Sprintf("http://%s:%d/v1/stage/message", cfg.Server, cfg.Port)
+	req, err := http.NewRequest(http.MethodDelete, url, nil)
+	if err != nil {
+		return
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return
 	}

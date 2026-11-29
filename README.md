@@ -6,6 +6,7 @@ A web-based utility for integrating **MixingStation**, **ProPresenter**, and the
 
 - **Mic monitoring** — 8 toggle buttons (green = active, red = inactive). Toggling a mic off triggers a "Clear Mics" macro in ProPresenter; toggling on fires its individual `*_On` macro.
 - **Tap-rate detection** — Select an audio capture device, press **Set tap rate**, and the app listens for 5 seconds, measures the click-track tempo (median peak-to-peak interval), converts it to milliseconds, and sends it to the Avantis via MixingStation delay FX (`fx.rack.0.tl` by default, configurable). The result is shown as both **ms** and **BPM** on the page.
+- **ProPresenter countdown monitor** — Connects to `http://<proServer>:<proPort>/v1/status/updates` and subscribes to `timer/video_countdown` and `presentation/current`. When ProPresenter shows a presentation named "Countdown Video", the monitor reads the current `timer/video_countdown` value and displays it as **Video Countdown** on the page (e.g. `0:00:05`). A **Monitor** toggle button enables/disables the live connection.
 
 ---
 
@@ -115,7 +116,7 @@ go build -o avantis_utils .
 
 ## Touchscreen notes
 
-- All buttons (mic toggles + Set tap rate) are **120 × 120 px** for easy finger targeting.
+- All buttons (mic toggles + Set tap rate + Monitor) are **120 × 120 px** for easy finger targeting.
 - The page is a static HTML template served by Go; no JavaScript framework required.
 - Works in kiosk mode: `chromium --kiosk http://localhost:9352`.
 
