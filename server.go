@@ -68,9 +68,10 @@ type micServer struct {
 	defaultSoundSource  string
 	countdownState      *CountdownState
 	avantisServer       string
+	tempoMode           string
 }
 
-func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState, avantisServer string) *micServer {
+func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState, avantisServer, tempoMode string) *micServer {
 	return &micServer{
 		mics:                mics,
 		client:              client,
@@ -80,6 +81,7 @@ func newMicServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, d
 		defaultSoundSource:  defaultSoundSource,
 		countdownState:      countdownState,
 		avantisServer:       avantisServer,
+		tempoMode:           tempoMode,
 	}
 }
 
@@ -193,7 +195,7 @@ func (s *micServer) setTapRate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := sendMixingRate(s.client, s.mixingCfg, s.tapRateLocation(), ms); err != nil {
+	if err := s.sendTapRate(ms); err != nil {
 		s.finishMeasure(nil, err.Error())
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -207,6 +209,20 @@ func (s *micServer) setTapRate(w http.ResponseWriter, r *http.Request) {
 	}, "")
 
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// sendTapRate sends the measured tempo to the Avantis. tempoMode selects the
+// path: "mixing" (default) writes the delay time via MixingStation, "ahnet"
+// sets the console's Global Tempo directly over AH-Net.
+func (s *micServer) sendTapRate(ms int) error {
+	if strings.EqualFold(s.tempoMode, "ahnet") {
+		if s.avantisServer == "" {
+			return fmt.Errorf("tempoMode=ahnet requires avantisServer in .env")
+		}
+		_, _, err := sendGlobalTempoBPM(s.avantisServer, 60000/float64(ms))
+		return err
+	}
+	return sendMixingRate(s.client, s.mixingCfg, s.tapRateLocation(), ms)
 }
 
 // tapRateLocation prefers the location configured in .env.
@@ -425,8 +441,8 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 	}
 }
 
-func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState, avantisServer string) {
-	srv := newMicServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState, avantisServer)
+func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, defaultSoundSource string, countdownState *CountdownState, avantisServer, tempoMode string) {
+	srv := newMicServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState, avantisServer, tempoMode)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", srv.index)

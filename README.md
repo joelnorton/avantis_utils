@@ -5,7 +5,7 @@ A web-based utility for integrating **MixingStation**, **ProPresenter**, and the
 ## Features
 
 - **Mic monitoring** — 8 toggle buttons (green = active, red = inactive). Toggling a mic off triggers a "Clear Mics" macro in ProPresenter; toggling on fires its individual `*_On` macro.
-- **Tap-rate detection** — Select an audio capture device, press **Set tap rate**, and the app listens for 5 seconds, measures the click-track tempo (median peak-to-peak interval), converts it to milliseconds, and sends it to the Avantis via MixingStation delay FX (`fx.rack.0.tl` by default, configurable). The result is shown as both **ms** and **BPM** on the page.
+- **Tap-rate detection** — Select an audio capture device, press **Set tap rate**, and the app listens for 5 seconds, measures the click-track tempo (median peak-to-peak interval), converts it to milliseconds, and sends it to the Avantis. The path is chosen by `tempoMode`: `mixing` (default) writes the delay FX time via MixingStation (`fx.rack.0.tl` by default, configurable); `ahnet` sets the console's Global Tempo directly over AH-Net. The result is shown as both **ms** and **BPM** on the page.
 - **ProPresenter countdown monitor** — Connects to `http://<proServer>:<proPort>/v1/status/updates` and subscribes to `timer/video_countdown` and `presentation/current`. When ProPresenter shows a presentation named "Countdown Video", the monitor reads the current `timer/video_countdown` value and displays it as **Video Countdown** on the page (e.g. `0:00:05`). A **Monitor** toggle button enables/disables the live connection.
 - **Avantis transport control** — `POST /transport/play` sends a MIDI Machine Control (MMC) *Play* message (`F0 7F 7F 06 02 F7`) to the Avantis over its MIDI TCP/IP port (51325).
 - **Avantis Global Tempo** — `POST /tempo?bpm=120` sets the console's Global Tempo directly over AH-Net (TCP 51321), with no MixingStation round-trip.
@@ -36,8 +36,9 @@ proPort=63234                 # ProPresenter network port
 
 mixingServer=localhost        # IP of the machine running MixingStation
 mixingPort=8080               # MixingStation REST port
-mixingLocation=fx.rack.0.tl   # Avantis parameter path for tap tempo (default shown)
+mixingLocation=fx.rack.0.tl   # Avantis parameter path for tap tempo (used when tempoMode=mixing)
 avantisServer=192.168.1.104   # IP of the Allen & Heath Avantis (MIDI TCP/IP 51325 + AH-Net 51321)
+tempoMode=mixing              # where the tap-rate button sends tempo: mixing (MixingStation) | ahnet (Avantis Global Tempo, direct)
 micColors="Red Blue Purple Yellow Green Pastor1 Pastor2 Orange" # space-separated mic names; each creates a <Name>_On macro
 default_sound_source=Monitor of Starship/Matisse HD Audio Controller Analog Stereo # default capture device name (or substring) for tap-rate
 ```
@@ -76,6 +77,8 @@ curl -X POST -H 'Content-Type: application/json' -d '{"bpm":90}' http://localhos
 3. Write the tempo SysEx: `F0 00 01 00 38 0F 0D 10 00 00 02 <period hi> <period lo> F7`, where the period is **milliseconds per beat** (`60000 / BPM`).
 
 Accepted range is **20–300 BPM** with 1 ms resolution, so the returned `bpm` may differ slightly from the requested value (e.g. 90 BPM → 667 ms → 89.96 BPM).
+
+Set `tempoMode=ahnet` in `.env` to make the **Set tap rate** button use this path — it converts the measured period to BPM and writes Global Tempo. The default `tempoMode=mixing` keeps the previous behaviour (delay time via MixingStation), so both paths coexist and can be switched without touching code.
 
 > ⚠️ **Caveats**
 >

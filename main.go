@@ -56,6 +56,7 @@ func main() {
 	countdownState := &CountdownState{url: monitorURL}
 
 	avantisServer := environment["avantisServer"]
+	tempoMode := environment["tempoMode"]
 
-	startServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState, avantisServer)
+	startServer(client, mics, proCfg, mixingCfg, defaultSoundSource, countdownState, avantisServer, tempoMode)
 }

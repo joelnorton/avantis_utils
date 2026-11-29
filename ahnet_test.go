@@ -5,6 +5,8 @@ import (
 	"encoding/hex"
 	"io"
 	"net"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -160,5 +162,34 @@ func TestAhNetSessionRejectsUnexpectedAck(t *testing.T) {
 func TestDialAhNetRequiresServer(t *testing.T) {
 	if _, err := dialAhNet("", time.Second); err == nil {
 		t.Fatal("dialAhNet accepted an empty server address")
+	}
+}
+
+func TestSendTapRateSelectsMode(t *testing.T) {
+	// ahnet path: nothing listening on 51321, so expect the AH-Net dial error.
+	s := &micServer{tempoMode: "ahnet", avantisServer: "127.0.0.1"}
+	err := s.sendTapRate(500)
+	if err == nil || !strings.Contains(err.Error(), "AH-Net") {
+		t.Fatalf("ahnet mode: err = %v, want an AH-Net error", err)
+	}
+
+	// mixing path: nothing listening on the MixingStation port, so expect the
+	// HTTP error instead of an AH-Net one.
+	s = &micServer{tempoMode: "mixing", client: &http.Client{}, mixingCfg: APIConfig{Server: "127.0.0.1", Port: 59999}}
+	err = s.sendTapRate(500)
+	if err == nil || strings.Contains(err.Error(), "AH-Net") {
+		t.Fatalf("mixing mode: err = %v, want a MixingStation error", err)
+	}
+
+	// an unknown mode falls back to the MixingStation path
+	s = &micServer{tempoMode: "bogus", client: &http.Client{}, mixingCfg: APIConfig{Server: "127.0.0.1", Port: 59999}}
+	if err := s.sendTapRate(500); err == nil || strings.Contains(err.Error(), "AH-Net") {
+		t.Fatalf("unknown mode: err = %v, want a MixingStation error", err)
+	}
+
+	// ahnet without a configured server fails fast
+	s = &micServer{tempoMode: "ahnet"}
+	if err := s.sendTapRate(500); err == nil {
+		t.Fatal("ahnet mode without avantisServer should fail")
 	}
 }
