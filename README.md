@@ -8,6 +8,7 @@ A web-based utility for integrating **MixingStation**, **ProPresenter**, and the
 - **Tap-rate detection** — Select an audio capture device, press **Set tap rate**, and the app listens for 5 seconds, measures the click-track tempo (median peak-to-peak interval), converts it to milliseconds, and sends it to the Avantis via MixingStation delay FX (`fx.rack.0.tl` by default, configurable). The result is shown as both **ms** and **BPM** on the page.
 - **ProPresenter countdown monitor** — Connects to `http://<proServer>:<proPort>/v1/status/updates` and subscribes to `timer/video_countdown` and `presentation/current`. When ProPresenter shows a presentation named "Countdown Video", the monitor reads the current `timer/video_countdown` value and displays it as **Video Countdown** on the page (e.g. `0:00:05`). A **Monitor** toggle button enables/disables the live connection.
 - **Avantis transport control** — `POST /transport/play` sends a MIDI Machine Control (MMC) *Play* message (`F0 7F 7F 06 02 F7`) to the Avantis over its MIDI TCP/IP port (51325).
+- **Avantis Global Tempo** — `POST /tempo?bpm=120` sets the console's Global Tempo directly over AH-Net (TCP 51321), with no MixingStation round-trip.
 
 ---
 
@@ -36,7 +37,7 @@ proPort=63234                 # ProPresenter network port
 mixingServer=localhost        # IP of the machine running MixingStation
 mixingPort=8080               # MixingStation REST port
 mixingLocation=fx.rack.0.tl   # Avantis parameter path for tap tempo (default shown)
-avantisServer=192.168.1.104   # IP of the Allen & Heath Avantis (MIDI TCP/IP, fixed port 51325)
+avantisServer=192.168.1.104   # IP of the Allen & Heath Avantis (MIDI TCP/IP 51325 + AH-Net 51321)
 micColors="Red Blue Purple Yellow Green Pastor1 Pastor2 Orange" # space-separated mic names; each creates a <Name>_On macro
 default_sound_source=Monitor of Starship/Matisse HD Audio Controller Analog Stereo # default capture device name (or substring) for tap-rate
 ```
@@ -54,6 +55,34 @@ curl -X POST http://localhost:9352/transport/play
 ```
 
 The message sent is the MMC SysEx string `F0 7F 7F 06 02 F7` (Stop = `01`, Play = `02`, Fast Forward = `04`, Rewind = `05`, Record = `06`, Pause = `09`). The constants live in `midi.go`; `sendTransportControl` accepts any of them.
+
+### Avantis Global Tempo (AH-Net)
+
+Global Tempo is **not** part of the documented MIDI/TCP protocol on port 51325 — that protocol only exposes faders, mutes, sends, DCA/Mute Group assign, names/colours, scene recall, MMC transport, MIDI strips and softkeys. Tempo lives on the console's internal **AH-Net** service (TCP **51321**), the same protocol Director and MixPad use.
+
+```bash
+# Set the console's Global Tempo to 120 BPM
+curl -X POST 'http://localhost:9352/tempo?bpm=120'
+# -> {"bpm":120,"periodMs":500,"status":"ok"}
+
+# JSON body works too
+curl -X POST -H 'Content-Type: application/json' -d '{"bpm":90}' http://localhost:9352/tempo
+```
+
+`ahnet.go` implements the minimum needed for a tempo write:
+
+1. Connect to TCP **51321** and open a control session: `E0 00 04 01 03 <token hi> <token lo> E7`.
+2. Wait for the console acknowledgement: `E0 00 04 02 03 xx xx E7` (2 s timeout).
+3. Write the tempo SysEx: `F0 00 01 00 38 0F 0D 10 00 00 02 <period hi> <period lo> F7`, where the period is **milliseconds per beat** (`60000 / BPM`).
+
+Accepted range is **20–300 BPM** with 1 ms resolution, so the returned `bpm` may differ slightly from the requested value (e.g. 90 BPM → 667 ms → 89.96 BPM).
+
+> ⚠️ **Caveats**
+>
+> - AH-Net is Allen & Heath proprietary and undocumented; it may change or disappear in a firmware update. Firmware **2.0+** is required.
+> - Global Tempo is the console-wide tempo, *not* the delay FX time that `mixingLocation` (`fx.rack.0.tl`) sets through MixingStation. A tempo-synced delay will follow Global Tempo; a delay set in absolute milliseconds will not.
+> - The console drops lightweight AH-Net sessions after roughly 30 seconds, so this implementation dials per request. If you later want live tempo feedback you will need a persistent session with a ~24 s renewal loop plus the registration/request messages (`F0 00 01 00 38 00 03 00 06 00 0A 00 00 0F 0D 10 00 10 00 00 01 F7` and `F0 00 01 00 38 0F 0D 00 08 00 00 F7`).
+> - Treat this as privileged console access: use a trusted network.
 
 ---
 

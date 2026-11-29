@@ -6,6 +6,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"html/template"
 	"log"
 	"math"
@@ -272,6 +273,61 @@ func (s *micServer) handleMonitor(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(out)
 }
 
+func (s *micServer) setTempo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(map[string]string{"error": "POST required"})
+		return
+	}
+
+	bpm, err := tempoRequestBPM(r)
+	if err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	if _, _, err := tempoPeriodForBPM(bpm); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+
+	periodMs, actualBPM, err := sendGlobalTempoBPM(s.avantisServer, bpm)
+	if err != nil {
+		log.Printf("global tempo: %v", err)
+		w.WriteHeader(http.StatusBadGateway)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":   "ok",
+		"bpm":      actualBPM,
+		"periodMs": periodMs,
+	})
+}
+
+// tempoRequestBPM accepts either ?bpm=120 or a JSON body {"bpm": 120}.
+func tempoRequestBPM(r *http.Request) (float64, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("bpm"))
+	if raw == "" {
+		var body struct {
+			BPM float64 `json:"bpm"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return 0, fmt.Errorf("expected ?bpm=<number> or a JSON body {\"bpm\": <number>}")
+		}
+		return body.BPM, nil
+	}
+	bpm, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid bpm %q", raw)
+	}
+	return bpm, nil
+}
+
 func (s *micServer) transportPlay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if r.Method != http.MethodPost {
@@ -378,6 +434,7 @@ func startServer(client *http.Client, mics Mics, proCfg, mixingCfg APIConfig, de
 	mux.HandleFunc("/setTapRate", srv.setTapRate)
 	mux.HandleFunc("/monitor", srv.handleMonitor)
 	mux.HandleFunc("/transport/play", srv.transportPlay)
+	mux.HandleFunc("/tempo", srv.setTempo)
 
 	go srv.monitorLoop(client, countdownState)
 
