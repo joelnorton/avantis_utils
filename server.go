@@ -282,7 +282,6 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 		}
 
 		reqBody := []byte(`["timer/video_countdown","presentation/current"]`)
-		log.Printf("monitor: making POST to %s with body %s", state.url, string(reqBody))
 		req, err := http.NewRequest(http.MethodPost, state.url, bytes.NewReader(reqBody))
 		if err != nil {
 			time.Sleep(1 * time.Second)
@@ -307,10 +306,8 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 			}
 			var obj map[string]interface{}
 			if err := json.Unmarshal([]byte(line), &obj); err != nil {
-				log.Printf("monitor: failed to parse line: %v", err)
 				continue
 			}
-			log.Printf("monitor: received update: %v", obj)
 			urlVal, ok := obj["url"].(string)
 			if !ok {
 				continue
