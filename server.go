@@ -1,12 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
 	"html/template"
-	"io"
 	"log"
 	"math"
 	"net/http"
@@ -282,6 +282,7 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 		}
 
 		reqBody := []byte(`["timer/video_countdown","presentation/current"]`)
+		log.Printf("monitor: making POST to %s with body %s", state.url, string(reqBody))
 		req, err := http.NewRequest(http.MethodPost, state.url, bytes.NewReader(reqBody))
 		if err != nil {
 			time.Sleep(1 * time.Second)
@@ -297,24 +298,19 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 			continue
 		}
 
-		body, err := io.ReadAll(resp.Body)
-		defer resp.Body.Close()
-		if err != nil {
-			log.Printf("monitor read: %v", err)
-			time.Sleep(1 * time.Second)
-			continue
-		}
-
-		chunks := strings.Split(string(body), "\n")
-		for _, chunk := range chunks {
-			chunk = strings.TrimSpace(chunk)
-			if chunk == "" {
+		// Stream the response body line-by-line so we don't wait for EOF.
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" {
 				continue
 			}
 			var obj map[string]interface{}
-			if err := json.Unmarshal([]byte(chunk), &obj); err != nil {
+			if err := json.Unmarshal([]byte(line), &obj); err != nil {
+				log.Printf("monitor: failed to parse line: %v", err)
 				continue
 			}
+			log.Printf("monitor: received update: %v", obj)
 			urlVal, ok := obj["url"].(string)
 			if !ok {
 				continue
