@@ -39,9 +39,25 @@ mixingPort=8080               # MixingStation REST port
 mixingLocation=fx.rack.0.tl   # Avantis parameter path for tap tempo (used when tempoMode=mixing)
 avantisServer=192.168.1.104   # IP of the Allen & Heath Avantis (MIDI TCP/IP 51325 + AH-Net 51321)
 tempoMode=mixing              # where the tap-rate button sends tempo: mixing (MixingStation) | ahnet (Avantis Global Tempo, direct)
+avantisMidiChannel=12         # MIDI channel for scene recall / transport (1-16)
+countdownScene=1              # scene recalled at 3:30 of the "Countdown Video"
+countdownSceneBank=1          # bank for the countdown scene recall (1-128)
+postServiceScene=5            # scene recalled when "Post-Service Slides" is shown
 micColors="Red Blue Purple Yellow Green Pastor1 Pastor2 Orange" # space-separated mic names; each creates a <Name>_On macro
 default_sound_source=Monitor of Starship/Matisse HD Audio Controller Analog Stereo # default capture device name (or substring) for tap-rate
 ```
+
+### ProPresenter presentation-change automation
+
+While the monitor is enabled, the app watches `presentation/current` and reacts whenever the presentation name changes:
+
+| Current presentation | Action |
+|----------------------|--------|
+| **Countdown Video** | Arm/fire the countdown triggers (scene at 3:30, transport Play at 1:11). |
+| **Epic News and Bumper** | Also show the video countdown; arm/fire the same countdown triggers. |
+| **Post-Service Slides** | Recall `postServiceScene` on bank `countdownSceneBank`. |
+| **Pre-Service Slides**, **Hosting Slides**, **Wrap Up Slides** | No tempo action. |
+| **Any other (unknown) presentation** | Trigger tempo detection and setting. The actual service deck names change weekly, so only presentations we cannot pre-name are treated as service content. |
 
 > **Mic names / macros** are defined in `main.go` (`MicColors` constant). Each mic triggers a macro named `<Name>_On` (e.g., `Red_On`, `Blue_On`, …). The "all off" macro is hard-coded as `Clear_Mics`.
 

@@ -4,3 +4,7 @@ avantis_utils-arm64
 avantis_utils.service
 kiosk.sh
 avantis-kiosk.desktop
+avantis_utils
+songs.json
+postservice.json
+countdown.json

@@ -318,32 +318,6 @@ func TestCountdownTriggerOnlyInVideo(t *testing.T) {
 	}
 }
 
-func TestIsServiceTempoPresentation(t *testing.T) {
-	tests := []struct {
-		name    string
-		present string
-		want    bool
-	}{
-		{"countdown video", "Countdown Video", false},
-		{"post-service slides", "Post-Service Slides", false},
-		{"pre-service slides", "Pre-Service Slides", true},
-		{"hosting slides", "Hosting Slides", true},
-		{"epic news and bumper", "Epic News and Bumper", true},
-		{"wrap up slides", "Wrap Up Slides", true},
-		{"dated message", "11-29-26 Message", true},
-		{"other presentation", "Announcements", false},
-		{"", "", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := isServiceTempoPresentation(tc.present)
-			if got != tc.want {
-				t.Fatalf("isServiceTempoPresentation(%q) = %v, want %v", tc.present, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestCountdownPresentationChange(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -352,12 +326,12 @@ func TestCountdownPresentationChange(t *testing.T) {
 	}{
 		{"countdown video", "Countdown Video", presentationCountdown},
 		{"post-service slides", "Post-Service Slides", presentationPostService},
-		{"pre-service slides", "Pre-Service Slides", presentationServiceTempo},
-		{"hosting slides", "Hosting Slides", presentationServiceTempo},
-		{"epic news and bumper", "Epic News and Bumper", presentationServiceTempo},
-		{"wrap up slides", "Wrap Up Slides", presentationServiceTempo},
-		{"dated message", "11-29-26 Message", presentationServiceTempo},
-		{"other presentation", "Announcements", presentationIgnore},
+		{"pre-service slides", "Pre-Service Slides", presentationIgnore},
+		{"hosting slides", "Hosting Slides", presentationIgnore},
+		{"epic news and bumper", "Epic News and Bumper", presentationCountdown},
+		{"wrap up slides", "Wrap Up Slides", presentationIgnore},
+		{"dated message", "11-29-26 Message", presentationIgnore},
+		{"other presentation", "Announcements", presentationServiceTempo},
 		{"empty", "", presentationIgnore},
 	}
 	for _, tc := range tests {

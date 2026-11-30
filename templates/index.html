@@ -67,7 +67,7 @@
             }
 
             .tap-rate select,
-            .tap-rate input[type=number] {
+            .tap-rate input[type="number"] {
                 width: 100%;
                 padding: 12px 16px;
                 border: 1px solid #555;
@@ -111,7 +111,7 @@
 
             .status {
                 margin: 16px 0 0;
-                font-size: 1rem;
+                font-size: 1.2rem;
             }
 
             .status.error {
@@ -132,10 +132,23 @@
                 box-sizing: border-box;
                 margin: 0 auto;
             }
+            .grid-container {
+              display: grid;
+              grid-template-columns: 1fr 1fr; /* Two equal columns (use e.g., 1fr 2fr for unequal) */
+              gap: 20px; /* Space between columns */
+            }
+
+            /* Stack columns vertically on small screens */
+            @media (max-width: 600px) {
+              .grid-container {
+                grid-template-columns: 1fr;
+              }
+            }
         </style>
     </head>
-    <body>
-        <h1>Mics</h1>
+        <div class="grid-container">
+            <div class="column">
+        <h1>Check Mics</h1>
         <div class="grid">
             {{range $i, $mic := .Mic}}
             <form method="post" action="/toggle/{{$i}}">
@@ -148,15 +161,38 @@
             </form>
             {{end}}
         </div>
-        <form id="tap-rate-form" class="tap-rate" method="post" action="/setTapRate">
+            </div>
+            <div class="column">
+            <div id="video-countdown" class="status">
+                <h3>Automatic Features</h3>
+                <form id="monitor-form" method="post" action="/monitor">
+                    <button type="submit" id="monitor-btn" class="monitor-btn">
+                        Enable Features
+                    </button>
+                </form>
+            </div>
+        <form
+            id="tap-rate-form"
+            class="tap-rate"
+            method="post"
+            action="/setTapRate"
+        >
             <select
                 id="tap-rate-device"
                 name="device"
                 required
-                {{if not .Devices}}disabled{{end}}
+                {{if
+                not
+                .Devices}}disabled{{end}}
             >
                 {{range .Devices}}
-                <option value="{{.Index}}" {{if eq .Index $.SelectedDeviceIndex}}selected{{end}}>
+                <option
+                    value="{{.Index}}"
+                    {{if
+                    eq
+                    .Index
+                    $.SelectedDeviceIndex}}selected{{end}}
+                >
                     {{.Name}}
                 </option>
                 {{end}}
@@ -164,32 +200,31 @@
             <button
                 type="submit"
                 id="tap-rate-button"
-                {{if not .Devices}}disabled{{end}}
+                {{if
+                not
+                .Devices}}disabled{{end}}
             >
                 Set tap rate
             </button>
         </form>
-        <div id="video-countdown" class="status">
-            <h3>Video Countdown</h3>
-            <p id="cv-name">Countdown Video</p>
-            <small id="cv-value">—</small>
-        </div>
-        <form id="monitor-form" method="post" action="/monitor">
-            <button type="submit" id="monitor-btn" class="monitor-btn">Enable Monitor</button>
-        </form>
+
         {{if .DeviceError}}
         <p class="status error">{{.DeviceError}}</p>
-        {{end}}
-        {{if .TapError}}
+        {{end}} {{if .TapError}}
         <p class="status error">{{.TapError}}</p>
-        {{end}}
-        {{if .TapRate}}
+        {{end}} {{if .TapRate}}
         <p class="status">
             Last sent: {{.TapRate.MS}} ms &middot; {{printf "%.1f"
-            .TapRate.BPM}} BPM &middot; {{.TapRate.DeviceName}} ({{.TapRate.Peaks}}
-            peaks)
+            .TapRate.BPM}} BPM &middot; {{.TapRate.DeviceName}}
+            ({{.TapRate.Peaks}} peaks)
         </p>
         {{end}}
+            </div>
+        </div>
+        <h1>
+            <div id="cv-name">Countdown Video</div>
+            <p><div id="cv-value">—</div></p>
+        </h1>
         <script>
             const form = document.getElementById("tap-rate-form");
             const button = document.getElementById("tap-rate-button");
@@ -208,14 +243,18 @@
 
             function updateMonitorUI(data) {
                 monitorEnabled = data.enabled;
-                monitorBtn.textContent = monitorEnabled ? "Disable Monitor" : "Enable Monitor";
-                monitorBtn.style.background = monitorEnabled ? "#2e9e44" : "#e53935";
+                monitorBtn.textContent = monitorEnabled
+                    ? "Disable Monitor"
+                    : "Enable Monitor";
+                monitorBtn.style.background = monitorEnabled
+                    ? "#2e9e44"
+                    : "#e53935";
                 if (data.enabled && data.inCountdownVideo) {
-                    cvName.textContent = "Countdown Video";
+                    cvName.textContent = "Video Countdown";
                     cvValue.textContent = data.timerValue;
                 } else {
-                    cvName.textContent = "—";
-                    cvValue.textContent = "—";
+                    cvName.textContent = "Video Countdown";
+                    cvValue.textContent = "-";
                 }
             }
 
@@ -226,18 +265,18 @@
                     fetch("/monitor", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ enabled: next })
+                        body: JSON.stringify({ enabled: next }),
                     })
-                    .then(r => r.json())
-                    .then(data => updateMonitorUI(data));
+                        .then((r) => r.json())
+                        .then((data) => updateMonitorUI(data));
                 });
             }
 
             function pollMonitor() {
                 fetch("/monitor")
-                .then(r => r.json())
-                .then(data => updateMonitorUI(data))
-                .catch(() => {});
+                    .then((r) => r.json())
+                    .then((data) => updateMonitorUI(data))
+                    .catch(() => {});
             }
             pollMonitor();
             setInterval(pollMonitor, 2000);
