@@ -35,15 +35,31 @@ const (
 )
 
 const (
-	// countdownVideoPresentation is the ProPresenter presentation that drives
-	// the countdown. While it is the current presentation the monitor watches
-	// the video timer and fires the play / scene triggers.
-	countdownVideoPresentation = "Countdown Video"
-
 	// postServicePresentation is the presentation that should trigger a
 	// different scene than the countdown one.
 	postServicePresentation = "Post-Service Slides"
 )
+
+// videoCountdownPresentations are the ProPresenter presentations whose video
+// countdown timer is watched and shown on the UI. When one of these is current,
+// the timer is parsed and the countdown triggers (scene at 3:30, transport Play
+// at 1:11) are armed/fired.
+var videoCountdownPresentations = []string{
+	"Countdown Video",
+	"Epic News and Bumper",
+}
+
+// isVideoCountdownPresentation reports whether the presentation name is one of
+// the video countdown presentations.
+func isVideoCountdownPresentation(name string) bool {
+	name = strings.TrimSpace(name)
+	for _, p := range videoCountdownPresentations {
+		if strings.EqualFold(name, p) {
+			return true
+		}
+	}
+	return false
+}
 
 //go:embed templates/index.html
 var indexHTML string
@@ -53,7 +69,7 @@ var indexTemplate = template.Must(template.New("index").Parse(indexHTML))
 // pageData is what the display page renders. Mics is embedded so the mic grid
 // keeps the same .Mic field it had before.
 type pageData struct {
-	Mics                Mics
+	Mics
 	Devices             []clickrate.Device
 	TapRate             *TapRateResult
 	TapError            string
@@ -121,9 +137,10 @@ func (s *micServer) index(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	if s.selectedDeviceIndex == -1 && s.defaultSoundSource != "" {
-		for i, dev := range devices {
-			if strings.Contains(strings.ToLower(dev.Name), strings.ToLower(s.defaultSoundSource)) {
-				s.selectedDeviceIndex = i
+		trimmedSource := strings.TrimSpace(s.defaultSoundSource)
+		for _, dev := range devices {
+			if strings.TrimSpace(dev.Name) == trimmedSource {
+				s.selectedDeviceIndex = dev.Index
 				break
 			}
 		}
@@ -195,9 +212,9 @@ func (s *micServer) setTapRate(w http.ResponseWriter, r *http.Request) {
 	device := strings.TrimSpace(r.FormValue("device"))
 	if idx, err := strconv.Atoi(device); err == nil {
 		devices, _ := clickrate.Devices()
-		for i, dev := range devices {
+		for _, dev := range devices {
 			if dev.Index == idx {
-				s.selectedDeviceIndex = i
+				s.selectedDeviceIndex = dev.Index
 				break
 			}
 		}
@@ -513,19 +530,59 @@ const (
 	presentationServiceTempo
 )
 
+// knownServicePresentations are service-content presentations that should NOT
+// trigger tempo detection. These names are expected to change weekly, so the
+// tempo path must not rely on enumerating them; anything not in this list (and
+// not one of the two special cases) is treated as unknown service content and
+// does trigger tempo detection.
+var knownServicePresentations = []string{
+	"Pre-Service Slides",
+	"Hosting Slides",
+	"Epic News and Bumper",
+	"Wrap Up Slides",
+}
+
+// knownServiceMessagePattern matches dated message slide decks such as
+// "11-29-26 Message" (mm-dd-yy + " Message").
+var knownServiceMessagePattern = regexp.MustCompile(`^\d{2}-\d{2}-\d{2}\s+Message$`)
+
+// isKnownServicePresentation reports whether the presentation name is one of the
+// known service-content decks that should NOT trigger tempo detection.
+func isKnownServicePresentation(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, n := range knownServicePresentations {
+		if strings.EqualFold(name, n) {
+			return true
+		}
+	}
+	return knownServiceMessagePattern.MatchString(name)
+}
+
 // classifyPresentation maps a ProPresenter presentation name to the action it
 // should trigger.
+//
+//   - "Countdown Video" → countdown timer path (no tempo).
+//   - "Post-Service Slides" → post-service scene recall (no tempo).
+//   - Known service presentations (Pre-Service, Hosting, Epic News and Bumper,
+//     Wrap Up, and dated "mm-dd-yy Message") → no tempo.
+//   - Any other (unknown) presentation → tempo detection and setting.
 func classifyPresentation(name string) presentationAction {
 	name = strings.TrimSpace(name)
+	if name == "" {
+		return presentationIgnore
+	}
 	switch {
-	case strings.EqualFold(name, countdownVideoPresentation):
+	case isVideoCountdownPresentation(name):
 		return presentationCountdown
 	case strings.EqualFold(name, postServicePresentation):
 		return presentationPostService
-	case isServiceTempoPresentation(name):
-		return presentationServiceTempo
-	default:
+	case isKnownServicePresentation(name):
 		return presentationIgnore
+	default:
+		return presentationServiceTempo
 	}
 }
 
@@ -540,34 +597,6 @@ func (s *micServer) evaluatePresentationChange(state *CountdownState, name strin
 	case presentationServiceTempo:
 		go s.triggerServiceTempo()
 	}
-}
-
-// serviceTempoPresentationNames are the presentation names that should trigger
-// tempo detection and setting while they are the current presentation.
-var serviceTempoPresentationNames = []string{
-	"Pre-Service Slides",
-	"Hosting Slides",
-	"Epic News and Bumper",
-	"Wrap Up Slides",
-}
-
-// serviceTempoMessagePattern matches dated message slide decks such as
-// "11-29-26 Message" (mm-dd-yy + " Message").
-var serviceTempoMessagePattern = regexp.MustCompile(`^\d{2}-\d{2}-\d{2}\s+Message$`)
-
-// isServiceTempoPresentation reports whether the presentation name belongs to
-// the service-content group that should trigger tempo detection and setting.
-func isServiceTempoPresentation(name string) bool {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return false
-	}
-	for _, n := range serviceTempoPresentationNames {
-		if strings.EqualFold(name, n) {
-			return true
-		}
-	}
-	return serviceTempoMessagePattern.MatchString(name)
 }
 
 // triggerServiceTempo triggers the tempo detection and setting flow for the
@@ -645,7 +674,7 @@ func (s *micServer) monitorLoop(client *http.Client, state *CountdownState) {
 						continue
 					}
 					state.mutex.Lock()
-					state.inVideo = strings.EqualFold(strings.TrimSpace(name), countdownVideoPresentation)
+					state.inVideo = isVideoCountdownPresentation(strings.TrimSpace(name))
 					changed := state.lastPresentationName != name
 					state.lastPresentationName = name
 					state.mutex.Unlock()
