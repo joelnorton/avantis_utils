@@ -58,3 +58,68 @@ func sendTransportControl(server string, control byte) error {
 func sendTransportPlay(server string) error {
 	return sendTransportControl(server, MMCPlay)
 }
+
+// sendSceneRecall recalls a scene via MIDI TCP/IP. The protocol first selects
+// a bank with Bank Select (Control Change 0) and then selects the scene within
+// that bank with Program Change. Scene numbers are 1-based within the bank.
+func sendSceneRecall(server string, midiChannel int, bank int, scene int) error {
+	if server == "" {
+		return fmt.Errorf("avantis server address is not configured")
+	}
+	if midiChannel < 0 || midiChannel > 15 {
+		return fmt.Errorf("invalid midi channel %d", midiChannel)
+	}
+	if scene < 1 || scene > 128 {
+		return fmt.Errorf("invalid scene %d", scene)
+	}
+
+	addr := net.JoinHostPort(server, strconv.Itoa(AvantisMIDIPort))
+	conn, err := net.DialTimeout("tcp", addr, midiTimeout)
+	if err != nil {
+		return fmt.Errorf("connecting to avantis at %s: %w", addr, err)
+	}
+	defer conn.Close()
+
+	if err := conn.SetWriteDeadline(time.Now().Add(midiTimeout)); err != nil {
+		return fmt.Errorf("setting write deadline: %w", err)
+	}
+
+	// Bank Select: control change 0 (Bank MSB) with the bank value (1-based
+	// in this protocol, so bank 1 -> 0x00).
+	if err := writeMidiCC(conn, midiChannel, 0, byte(bank-1)); err != nil {
+		return err
+	}
+
+	// Program Change selects the scene within the selected bank (1-based).
+	if err := writeMidiPC(conn, midiChannel, byte(scene-1)); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func writeMidiCC(conn net.Conn, channel int, controller byte, value byte) error {
+	msg := []byte{0xB0 + byte(channel), controller, value}
+	if err := writeMidiMsg(conn, msg); err != nil {
+		return err
+	}
+	return nil
+}
+
+func writeMidiPC(conn net.Conn, channel int, value byte) error {
+	msg := []byte{0xC0 + byte(channel), value}
+	if err := writeMidiMsg(conn, msg); err != nil {
+		return err
+	}
+	return nil
+}
+
+func writeMidiMsg(conn net.Conn, msg []byte) error {
+	if err := conn.SetWriteDeadline(time.Now().Add(midiTimeout)); err != nil {
+		return fmt.Errorf("setting write deadline: %w", err)
+	}
+	if _, err := conn.Write(msg); err != nil {
+		return fmt.Errorf("sending midi message: %w", err)
+	}
+	return nil
+}

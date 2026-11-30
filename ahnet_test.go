@@ -193,3 +193,232 @@ func TestSendTapRateSelectsMode(t *testing.T) {
 		t.Fatal("ahnet mode without avantisServer should fail")
 	}
 }
+
+func TestParseCountdownSeconds(t *testing.T) {
+	tests := []struct {
+		in   string
+		want int
+		ok   bool
+	}{
+		{"0:07:13", 433, true},
+		{"0:03:30", 210, true},
+		{"0:01:11", 71, true},
+		{"3:30", 210, true},
+		{"1:11", 71, true},
+		{"71", 71, true}, // 71 seconds as just seconds
+		{"invalid", 0, false},
+		{"1:2:3:4", 0, false},
+		{"a:b", 0, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.in, func(t *testing.T) {
+			got, ok := parseCountdownSeconds(tc.in)
+			if ok != tc.ok || got != tc.want {
+				t.Fatalf("parseCountdownSeconds(%q) = (%d, %v), want (%d, %v)", tc.in, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestCountdownTriggerArming(t *testing.T) {
+	// Simulate a countdown from 5:00 down to 0, verifying arming/firing behavior.
+	// We use a fresh state for each check.
+	state := &CountdownState{
+		inVideo:     true,
+		lastSeconds: -1,
+	}
+
+	// countdown from 300 to 0, step by step
+	prevFiredScene := false
+	prevFiredPlay := false
+	for sec := 300; sec >= 0; sec -= 10 {
+		s := &micServer{}
+		s.evaluateCountdownTriggers(state, sec)
+
+		// Check arming: scene arms above 210, play arms above 71
+		if sec > 210 && !state.sceneArmed {
+			t.Fatalf("sec=%d: scene should be armed", sec)
+		}
+		if sec > 71 && !state.playArmed {
+			t.Fatalf("sec=%d: play should be armed", sec)
+		}
+
+		// Scene fires when armed and drops to <= 210
+		if sec <= 210 && sec > 71 {
+			if !state.sceneFired {
+				t.Fatalf("sec=%d: scene should have fired", sec)
+			}
+			if state.playFired {
+				t.Fatalf("sec=%d: play should NOT have fired yet", sec)
+			}
+			if state.sceneFired != prevFiredScene {
+				// Only fire once
+				prevFiredScene = state.sceneFired
+			}
+		}
+
+		// Play fires when armed and drops to <= 71
+		if sec <= 71 {
+			if !state.playFired {
+				t.Fatalf("sec=%d: play should have fired", sec)
+			}
+			if state.playFired != prevFiredPlay {
+				prevFiredPlay = state.playFired
+			}
+		}
+	}
+
+	// Restart: countdown goes back up, should re-arm
+	state.lastSeconds = -1 // simulate new session
+	s2 := &micServer{}
+	s2.evaluateCountdownTriggers(state, 300)
+	if state.sceneFired || state.playFired {
+		t.Fatal("after restart, triggers should be reset")
+	}
+	if !state.sceneArmed || !state.playArmed {
+		t.Fatal("after restart, triggers should be re-armed")
+	}
+}
+
+func TestCountdownTriggerOnlyInVideo(t *testing.T) {
+	state := &CountdownState{inVideo: false, lastSeconds: -1}
+	s := &micServer{}
+	s.evaluateCountdownTriggers(state, 100)
+	if state.sceneArmed || state.playArmed {
+		t.Fatal("triggers should not arm when inVideo=false")
+	}
+
+	state.inVideo = true
+	s.evaluateCountdownTriggers(state, 100)
+	// 100s > play threshold (71s) but < scene threshold (210s)
+	if !state.playArmed {
+		t.Fatal("play trigger should arm when inVideo=true and above threshold")
+	}
+	if state.sceneArmed {
+		t.Fatal("scene trigger should NOT arm below its own threshold")
+	}
+	if state.playFired || state.sceneFired {
+		t.Fatal("nothing should fire yet")
+	}
+
+	// Drop below the play threshold: play fires once.
+	s.evaluateCountdownTriggers(state, 70)
+	if !state.playFired {
+		t.Fatal("play trigger should fire when crossing below threshold")
+	}
+
+	// Restart: countdown goes back up, should re-arm
+	state.lastSeconds = -1
+	s.evaluateCountdownTriggers(state, 300)
+	if state.sceneFired || state.playFired {
+		t.Fatal("after restart, triggers should be reset")
+	}
+	if !state.sceneArmed || !state.playArmed {
+		t.Fatal("after restart, triggers should be re-armed")
+	}
+}
+
+func TestIsServiceTempoPresentation(t *testing.T) {
+	tests := []struct {
+		name    string
+		present string
+		want    bool
+	}{
+		{"countdown video", "Countdown Video", false},
+		{"post-service slides", "Post-Service Slides", false},
+		{"pre-service slides", "Pre-Service Slides", true},
+		{"hosting slides", "Hosting Slides", true},
+		{"epic news and bumper", "Epic News and Bumper", true},
+		{"wrap up slides", "Wrap Up Slides", true},
+		{"dated message", "11-29-26 Message", true},
+		{"other presentation", "Announcements", false},
+		{"", "", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := isServiceTempoPresentation(tc.present)
+			if got != tc.want {
+				t.Fatalf("isServiceTempoPresentation(%q) = %v, want %v", tc.present, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCountdownPresentationChange(t *testing.T) {
+	tests := []struct {
+		name    string
+		present string
+		want    presentationAction
+	}{
+		{"countdown video", "Countdown Video", presentationCountdown},
+		{"post-service slides", "Post-Service Slides", presentationPostService},
+		{"pre-service slides", "Pre-Service Slides", presentationServiceTempo},
+		{"hosting slides", "Hosting Slides", presentationServiceTempo},
+		{"epic news and bumper", "Epic News and Bumper", presentationServiceTempo},
+		{"wrap up slides", "Wrap Up Slides", presentationServiceTempo},
+		{"dated message", "11-29-26 Message", presentationServiceTempo},
+		{"other presentation", "Announcements", presentationIgnore},
+		{"empty", "", presentationIgnore},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyPresentation(tc.present)
+			if got != tc.want {
+				t.Fatalf("classifyPresentation(%q) = %v, want %v", tc.present, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEvalPresentationChangeRoutesPostService(t *testing.T) {
+	// The MIDI dialers use the fixed AvantisMIDIPort, so the fake console must
+	// listen there. Skip if the port is already taken (e.g. a real console).
+	ln, err := net.Listen("tcp", "127.0.0.1:51325")
+	if err != nil {
+		t.Skipf("port 51325 unavailable: %v", err)
+	}
+	defer ln.Close()
+
+	done := make(chan []byte, 1)
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			done <- nil
+			return
+		}
+		defer conn.Close()
+		all, err := io.ReadAll(conn)
+		if err != nil && err != io.EOF {
+			done <- nil
+			return
+		}
+		done <- all
+	}()
+
+	s := &micServer{
+		avantisServer:      "127.0.0.1",
+		avantisMidiChannel: 11, // channel 12 → 0x0B (status 0xBB)
+		countdownScene:     0,
+		countdownSceneBank: 1,
+		postServiceScene:   5,
+	}
+	state := &CountdownState{}
+	s.evaluatePresentationChange(state, "Post-Service Slides")
+
+	select {
+	case got := <-done:
+		if got == nil {
+			t.Fatal("firePostServiceScene did not connect to the fake console")
+		}
+		// Expect Bank Select CC 0 bank 0x00 on channel 12 (status 0xBB),
+		// then Program Change scene 4 (0x04 → status 0xCD).
+		// Expect Bank Select CC 0 bank 0x00 on channel 12 (0xBB),
+		// then Program Change scene 5-1 = 0x04 (0xC0+11 = 0xCB).
+		want := []byte{0xBB, 0x00, 0x00, 0xCB, 0x04}
+		if !bytes.Equal(got, want) {
+			t.Fatalf("post-service bytes = % x, want % x", got, want)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for post-service scene recall")
+	}
+}

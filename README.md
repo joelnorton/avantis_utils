@@ -80,6 +80,30 @@ Accepted range is **20–300 BPM** with 1 ms resolution, so the returned `bpm` m
 
 Set `tempoMode=ahnet` in `.env` to make the **Set tap rate** button use this path — it converts the measured period to BPM and writes Global Tempo. The default `tempoMode=mixing` keeps the previous behaviour (delay time via MixingStation), so both paths coexist and can be switched without touching code.
 
+### Countdown triggers (MIDI TCP/IP)
+
+When the ProPresenter countdown monitor is connected to a presentation named "Countdown Video", two automatic triggers fire:
+
+| Countdown time | Action | Transport |
+|----------------|--------|-----------|
+| 3 minutes 30 seconds (210 s) | Recall configurable scene on bank 1 | MIDI TCP/IP (port 51325) — Bank Select (CC 0) + Program Change |
+| 1 minute 11 seconds (71 s) | Transport Play (MMC Play) | MIDI TCP/IP (port 51325) |
+
+Configuration via `.env`:
+
+```
+# MIDI channel for the Avantis (1-16, default 12)
+avantisMidiChannel=12
+
+# Scene to recall on bank 1 when countdown reaches 3:30 (default 1; set to 0 to disable)
+countdownScene=1
+
+# Bank number for scene recall (1-128, default 1)
+countdownSceneBank=1
+```
+
+The triggers are edge-detected: they fire once per countdown session when the countdown crosses downwards past each threshold. If the countdown restarts, the triggers re-arm automatically.
+
 > ⚠️ **Caveats**
 >
 > - AH-Net is Allen & Heath proprietary and undocumented; it may change or disappear in a firmware update. Firmware **2.0+** is required.

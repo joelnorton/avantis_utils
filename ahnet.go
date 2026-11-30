@@ -194,3 +194,10 @@ func sendGlobalTempoBPM(server string, bpm float64) (int, float64, error) {
 	}
 	return periodMs, actualBPM, nil
 }
+
+// sendTapRateViaAhnet converts a delay period in milliseconds into a global
+// tempo in BPM and writes it directly to the Avantis over AH-Net. It returns the
+// period actually sent and the BPM that period represents.
+func sendTapRateViaAhnet(server string, periodMs int) (int, float64, error) {
+	return sendGlobalTempoBPM(server, 60000/float64(periodMs))
+}
