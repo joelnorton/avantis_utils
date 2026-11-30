@@ -7,7 +7,7 @@ A web-based utility for integrating **MixingStation**, **ProPresenter**, and the
 - **Mic monitoring** — 8 toggle buttons (green = active, red = inactive). Toggling a mic off triggers a "Clear Mics" macro in ProPresenter; toggling on fires its individual `*_On` macro.
 - **Tap-rate detection** — Select an audio capture device, press **Set tap rate**, and the app listens for 5 seconds, measures the click-track tempo (median peak-to-peak interval), converts it to milliseconds, and sends it to the Avantis. The path is chosen by `tempoMode`: `mixing` (default) writes the delay FX time via MixingStation (`fx.rack.0.tl` by default, configurable); `ahnet` sets the console's Global Tempo directly over AH-Net. The result is shown as both **ms** and **BPM** on the page.
 - **ProPresenter countdown monitor** — Connects to `http://<proServer>:<proPort>/v1/status/updates` and subscribes to `timer/video_countdown` and `presentation/current`. When ProPresenter shows a presentation named "Countdown Video", the monitor reads the current `timer/video_countdown` value and displays it as **Video Countdown** on the page (e.g. `0:00:05`). A **Monitor** toggle button enables/disables the live connection.
-- **Avantis transport control** — `POST /transport/play` sends a MIDI Machine Control (MMC) *Play* message (`F0 7F 7F 06 02 F7`) to the Avantis over its MIDI TCP/IP port (51325).
+- **Avantis transport control** — `POST /transport/play` sends a MIDI Machine Control (MMC) _Play_ message (`F0 7F 7F 06 02 F7`) to the Avantis over its MIDI TCP/IP port (51325).
 - **Avantis Global Tempo** — `POST /tempo?bpm=120` sets the console's Global Tempo directly over AH-Net (TCP 51321), with no MixingStation round-trip.
 
 ---
@@ -51,19 +51,19 @@ default_sound_source=Monitor of Starship/Matisse HD Audio Controller Analog Ster
 
 While the monitor is enabled, the app watches `presentation/current` and reacts whenever the presentation name changes:
 
-| Current presentation | Action |
-|----------------------|--------|
-| **Countdown Video** | Arm/fire the countdown triggers (scene at 3:30, transport Play at 1:11). |
-| **Epic News and Bumper** | Also show the video countdown; arm/fire the same countdown triggers. |
-| **Post-Service Slides** | Recall `postServiceScene` on bank `countdownSceneBank`. |
-| **Pre-Service Slides**, **Hosting Slides**, **Wrap Up Slides** | No tempo action. |
-| **Any other (unknown) presentation** | Trigger tempo detection and setting. The actual service deck names change weekly, so only presentations we cannot pre-name are treated as service content. |
+| Current presentation                                           | Action                                                                                                                                                     |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Countdown Video**                                            | Arm/fire the countdown triggers (scene at 3:30, transport Play at 1:11).                                                                                   |
+| **Epic News and Bumper**                                       | Also show the video countdown; arm/fire the same countdown triggers.                                                                                       |
+| **Post-Service Slides**                                        | Recall `postServiceScene` on bank `countdownSceneBank`.                                                                                                    |
+| **Pre-Service Slides**, **Hosting Slides**, **Wrap Up Slides** | No tempo action.                                                                                                                                           |
+| **Any other (unknown) presentation**                           | Trigger tempo detection and setting. The actual service deck names change weekly, so only presentations we cannot pre-name are treated as service content. |
 
-> **Mic names / macros** are defined in `main.go` (`MicColors` constant). Each mic triggers a macro named `<Name>_On` (e.g., `Red_On`, `Blue_On`, …). The "all off" macro is hard-coded as `Clear_Mics`.
+> **Mic names ** are defined in `.env` (`MicColors`). The mic buttons will trigger a stage message `CHECK color`
 
 ### Avantis transport control
 
-Set `avantisServer` to the Avantis IP address. Transport commands are sent directly to the console over TCP port **51325** using MIDI Machine Control (MMC), as specified in the *Avantis MIDI TCP/IP Protocol* (firmware V2.0+). No extra software is needed — the Avantis just has to be reachable on the network.
+Set `avantisServer` to the Avantis IP address. Transport commands are sent directly to the console over TCP port **51325** using MIDI Machine Control (MMC), as specified in the _Avantis MIDI TCP/IP Protocol_ (firmware V2.0+). No extra software is needed — the Avantis just has to be reachable on the network.
 
 ```bash
 # Start playback on the Avantis
@@ -100,10 +100,10 @@ Set `tempoMode=ahnet` in `.env` to make the **Set tap rate** button use this pat
 
 When the ProPresenter countdown monitor is connected to a presentation named "Countdown Video", two automatic triggers fire:
 
-| Countdown time | Action | Transport |
-|----------------|--------|-----------|
+| Countdown time               | Action                              | Transport                                                      |
+| ---------------------------- | ----------------------------------- | -------------------------------------------------------------- |
 | 3 minutes 30 seconds (210 s) | Recall configurable scene on bank 1 | MIDI TCP/IP (port 51325) — Bank Select (CC 0) + Program Change |
-| 1 minute 11 seconds (71 s) | Transport Play (MMC Play) | MIDI TCP/IP (port 51325) |
+| 1 minute 11 seconds (71 s)   | Transport Play (MMC Play)           | MIDI TCP/IP (port 51325)                                       |
 
 Configuration via `.env`:
 
@@ -123,7 +123,7 @@ The triggers are edge-detected: they fire once per countdown session when the co
 > ⚠️ **Caveats**
 >
 > - AH-Net is Allen & Heath proprietary and undocumented; it may change or disappear in a firmware update. Firmware **2.0+** is required.
-> - Global Tempo is the console-wide tempo, *not* the delay FX time that `mixingLocation` (`fx.rack.0.tl`) sets through MixingStation. A tempo-synced delay will follow Global Tempo; a delay set in absolute milliseconds will not.
+> - Global Tempo is the console-wide tempo, _not_ the delay FX time that `mixingLocation` (`fx.rack.0.tl`) sets through MixingStation. A tempo-synced delay will follow Global Tempo; a delay set in absolute milliseconds will not.
 > - The console drops lightweight AH-Net sessions after roughly 30 seconds, so this implementation dials per request. If you later want live tempo feedback you will need a persistent session with a ~24 s renewal loop plus the registration/request messages (`F0 00 01 00 38 00 03 00 06 00 0A 00 00 0F 0D 10 00 10 00 00 01 F7` and `F0 00 01 00 38 0F 0D 00 08 00 00 F7`).
 > - Treat this as privileged console access: use a trusted network.
 
